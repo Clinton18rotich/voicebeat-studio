@@ -9,42 +9,31 @@ import kotlin.random.Random
 
 object SynthPiano {
 
-    /**
-     * One piano note: additive partials with slight inharmonicity (real piano strings are stiff).
-     */
     fun note(freq: Double, sampleRate: Int, durationSec: Double, velocity: Float = 0.8f): ShortArray {
         val total = (durationSec * sampleRate).toInt()
         val out = FloatArray(total)
-
-        // inharmonicity coefficient (real pianos ~0.0001–0.0004)
         val inharm = 0.0002
         val partials = 8
-
         for (p in 1..partials) {
             val partialFreq = freq * p * kotlin.math.sqrt(1.0 + inharm * p * p)
             if (partialFreq > sampleRate / 2.0) break
-            // amplitude rolls off with partial number (brighter at attack, mellow later)
             val amp = (1.0 / p.toDouble().pow(1.4)) * velocity
-            val decay = 1.2 + p * 0.55 // higher partials decay faster
+            val decay = 1.2 + p * 0.55
             for (i in 0 until total) {
                 val t = i.toDouble() / sampleRate
                 val env = exp(-t * decay)
-                val attack = if (i < 80) i / 80.0 else 1.0 // 1.8ms attack
+                val attack = if (i < 80) i / 80.0 else 1.0
                 out[i] += (sin(2 * PI * partialFreq * t) * env * attack * amp).toFloat()
             }
         }
-
-        // hammer transient (short bright click at onset)
         for (i in 0 until minOf(total, 400)) {
             val t = i.toDouble() / sampleRate
             val click = (Random.nextFloat() * 2f - 1f) * exp(-t * 90.0).toFloat() * 0.12f * velocity
             out[i] += click
         }
-
         return ShortArray(total) { (out[it].coerceIn(-1f, 1f) * 32767f).roundToInt().toShort() }
     }
 
-    /** Chords + left-hand bass with proper voicing */
     fun generate(
         key: String,
         progression: String,
@@ -59,62 +48,94 @@ object SynthPiano {
         val chordRoots = MusicTheory.progressionChordRoots(key, progression, bars)
         val minor = MusicTheory.isMinorKey(key)
 
+        // Pianist-style: chord changes every 2 beats (half-bar) for real progression movement
+        val chordEvents = mutableListOf<Pair<Int, Int>>() // (beatOffset, chordRootMidi)
         for (bar in 0 until bars) {
-            val chordRoot = chordRoots[bar % chordRoots.size]
+            val root1 = chordRoots[(bar * 2) % chordRoots.size]
+            val root2 = chordRoots[(bar * 2 + 1) % chordRoots.size]
+            chordEvents.add(Pair(bar * 4, root1))
+            chordEvents.add(Pair(bar * 4 + 2, root2))
+        }
+
+        var prevVoicing: IntArray? = null
+        for ((beatStart, chordRoot) in chordEvents) {
+            val onset = beatStart * beatSamples
             val chord = MusicTheory.chordNotes(chordRoot, minor, isMinorChord = false)
-            val chordFreqs = chord.map { MusicTheory.midiToFreq(it) }
+            val voiced = voiceLeadChord(chord, prevVoicing)
+            prevVoicing = voiced
 
-            // Left hand: bass root on beat 1, fifth on beat 3 (voice-led)
-            val bass1 = MusicTheory.midiToFreq(chord[0] - 12)
-            val bass2 = MusicTheory.midiToFreq(chord[2] - 12)
-            addTo(mix, note(bass1, sr, 2.4, 0.75f), 0, 0.55f)
-            addTo(mix, note(bass2, sr, 2.0, 0.6f), beatSamples * 2, 0.45f)
+            val chordFreqs = voiced.map { MusicTheory.midiToFreq(it) }
 
-            // Right hand: chord voicing
+            // Left hand: bass root on beat 1 of this half-bar, fifth on beat 2
+            val bass1 = MusicTheory.midiToFreq(voiced[0] - 12)
+            val bass2 = MusicTheory.midiToFreq(voiced[2] - 12)
+            addTo(mix, note(bass1, sr, 1.1, 0.72f), onset, 0.55f)
+            addTo(mix, note(bass2, sr, 0.9, 0.55f), onset + beatSamples, 0.40f)
+
             when (style) {
-                "Gospel" -> {
-                    // rich 6-note voicing
-                    val rich = chordFreqs + chordFreqs.map { it * 2.0 }
-                    for (f in rich) addTo(mix, note(f, sr, 2.6, 0.55f), 0, 0.35f)
-                    // rhythmic stabs on off-beats
-                    for (b in doubleArrayOf(1.5, 2.5, 3.5)) {
+                "Afrobeats" -> {
+                    // Comping stabs: 0, 0.75, 1.5, 2.25 within the half-bar
+                    for (b in doubleArrayOf(0.0, 0.75, 1.5)) {
                         for (f in chordFreqs) {
-                            addTo(mix, note(f, sr, 0.9, 0.5f), (b * beatSamples).toInt(), 0.28f)
+                            addTo(mix, note(f, sr, 0.45, 0.6f), onset + (b * beatSamples).toInt(), 0.32f)
                         }
                     }
                 }
-                "Afrobeats" -> {
-                    // syncopated comping: hits on 1, 1.75, 2.5, 3.25
-                    for (b in doubleArrayOf(0.0, 0.75, 1.5, 2.25, 3.0)) {
-                        for (f in chordFreqs) {
-                            val vel = if (b == 0.0) 0.65f else 0.5f
-                            addTo(mix, note(f, sr, 1.0, vel), (b * beatSamples).toInt(), 0.35f)
-                        }
+                "Gospel" -> {
+                    // Rich 4-note voicing + 8th-note runs on top
+                    for (f in chordFreqs) addTo(mix, note(f, sr, 1.5, 0.5f), onset, 0.28f)
+                    addTo(mix, note(chordFreqs[0] * 2.0, sr, 0.6, 0.55f), onset, 0.20f)
+                    // Run: quick ascending scale notes on the last beat
+                    for (k in 0 until 4) {
+                        val scaleStep = chord[0] + (k * 2)
+                        val f = MusicTheory.midiToFreq(scaleStep + 12)
+                        addTo(mix, note(f, sr, 0.15, 0.55f), onset + ((1.5 + k * 0.125) * beatSamples).toInt(), 0.22f)
                     }
                 }
                 "Emotional" -> {
-                    // arpeggio flowing upward
-                    val pattern = doubleArrayOf(0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5)
-                    for ((idx, b) in pattern.withIndex()) {
+                    // Slow arpeggio: root-third-fifth-octave, spread over 2 beats
+                    val arp = doubleArrayOf(0.0, 0.5, 1.0, 1.5)
+                    for ((idx, b) in arp.withIndex()) {
                         val f = when (idx % 4) {
                             0 -> chordFreqs[0]
                             1 -> chordFreqs[1]
                             2 -> chordFreqs[2]
                             else -> chordFreqs[0] * 2.0
                         }
-                        addTo(mix, note(f, sr, 1.5, 0.55f), (b * beatSamples).toInt(), 0.38f)
+                        addTo(mix, note(f, sr, 0.9, 0.55f), onset + (b * beatSamples).toInt(), 0.35f)
                     }
                 }
-                else -> { // Pop: block chord on beat 1, short re-hit on 3
-                    for (f in chordFreqs) addTo(mix, note(f, sr, 2.4, 0.65f), 0, 0.4f)
-                    for (f in chordFreqs) addTo(mix, note(f, sr, 1.4, 0.5f), beatSamples * 2, 0.3f)
+                else -> { // Pop
+                    // Block chord on beat 1, light re-hit on beat 2
+                    for (f in chordFreqs) addTo(mix, note(f, sr, 1.1, 0.62f), onset, 0.35f)
+                    for (f in chordFreqs) addTo(mix, note(f, sr, 0.7, 0.45f), onset + beatSamples, 0.25f)
                 }
             }
         }
         return toShort(mix)
     }
 
-    /** Simple standalone melody generator on top of the progression (returns ShortArray) */
+    /** Voice leading: move each note to the closest pitch to previous voicing */
+    private fun voiceLeadChord(chord: IntArray, prev: IntArray?): IntArray {
+        if (prev == null) return chord
+        return IntArray(chord.size) { i ->
+            val target = chord[i]
+            val prevNote = prev[i % prev.size]
+            var best = target
+            var bestDist = Int.MAX_VALUE
+            // Try target, target ± 12
+            for (delta in intArrayOf(0, -12, 12)) {
+                val candidate = target + delta
+                val d = kotlin.math.abs(candidate - prevNote)
+                if (d < bestDist && candidate >= 36) {
+                    bestDist = d
+                    best = candidate
+                }
+            }
+            best
+        }
+    }
+
     fun generateMelody(key: String, progression: String, bpm: Int, bars: Int, complexity: String = "Normal"): ShortArray {
         val sr = WavUtils.SAMPLE_RATE
         val beatSamples = (60.0 / bpm * sr).toInt()
@@ -122,22 +143,18 @@ object SynthPiano {
         val mix = FloatArray(total)
         val notes = MusicTheory.scaleMidiNotes(key, octaves = 3)
         val chordRoots = MusicTheory.progressionChordRoots(key, progression, bars)
-
         val rng = Random(42 + bpm)
-        // Build a simple 4-bar motif
         val density = when (complexity) {
             "Simple" -> 0.5
             "Busy" -> 1.0
             else -> 0.75
         }
         for (bar in 0 until bars) {
-            val chordRoot = chordRoots[bar % chordRoots.size]
+            val chordRoot = chordRoots[(bar * 2) % chordRoots.size]
             val chordPitches = setOf(chordRoot, chordRoot + 4, chordRoot + 7, chordRoot + 12)
-            // 8 eighth-note slots
             for (step in 0 until 8) {
                 if (rng.nextFloat() > density) continue
                 val onset = step * (beatSamples / 2)
-                // Prefer chord tones on strong beats (step % 4 == 0), scale tones elsewhere
                 val strongBeat = (step % 4 == 0)
                 val candidates = if (strongBeat) {
                     notes.filter { it % 12 in chordPitches.map { p -> p % 12 } }

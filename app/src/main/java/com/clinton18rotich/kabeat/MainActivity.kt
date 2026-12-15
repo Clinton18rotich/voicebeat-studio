@@ -94,6 +94,7 @@ class MainActivity : AppCompatActivity() {
 
         keySpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
             listOf("🎲 Random Key") + allKeys)
+        keySpinner.setSelection(0)
         styleSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
             listOf("Piano — Afrobeats", "Piano — Emotional", "Piano — Gospel", "Piano — Pop",
                    "Guitar — Strum", "Guitar — Fingerpick", "Guitar + Piano"))
