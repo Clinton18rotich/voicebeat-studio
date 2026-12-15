@@ -108,10 +108,10 @@ object IntroComposer {
                 intArrayOf(C3 + 12, E4, G4)
             )
             for (i in 0 until 4) {
-                val picked = when (chordVoicing) {
+                val picked: List<Int> = when (chordVoicing) {
                     0 -> chords[i].take(2)
                     1 -> chords[i].take(3)
-                    else -> chords[i].take(3) + intArrayOf(chords[i][0] + 12)
+                    else -> chords[i].take(3) + listOf(chords[i][0] + 12)
                 }
                 for (m in picked) addTo(mix, SynthPiano.note(MusicTheory.midiToFreq(m), sr, 1.8, 0.4f), ((i * 2.0) * beatSamples).toInt(), 0.22f)
             }
