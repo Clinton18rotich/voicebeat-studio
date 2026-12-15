@@ -6,10 +6,9 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
-import android.view.View
-import android.view.ViewGroup
 import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import java.io.File
@@ -97,11 +96,17 @@ class MainActivity : AppCompatActivity() {
 
         layersAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, mutableListOf())
         layersList.adapter = layersAdapter
-        layersList.setOnItemClickListener { _, _, position, _ -> soloLayer(layers.getOrNull(position)) }
+        layersList.setOnItemClickListener { _, _, position, _ ->
+            soloLayer(layers.getOrNull(position))
+        }
         layersList.setOnItemLongClickListener { _, _, position, _ ->
-            val layer = layers.getOrNull(position) ?: return@setOnLongClickListener false
-            showLayerMenu(layer)
-            true
+            val layer = layers.getOrNull(position)
+            if (layer != null) {
+                showLayerMenu(layer)
+                true
+            } else {
+                false
+            }
         }
 
         recordButton.setOnClickListener {
@@ -138,7 +143,7 @@ class MainActivity : AppCompatActivity() {
             else -> null
         }
         if (strength == null) {
-            statusText.text = "Set Tune dropdown to Subtle / Strong / Robot first"
+            statusText.text = "Set Voice Tune dropdown to Subtle / Strong / Robot first"
             return
         }
         val key = keySpinner.selectedItem.toString()
@@ -146,7 +151,8 @@ class MainActivity : AppCompatActivity() {
         thread {
             val ok = VoiceTuner.tune(layer.file, key, strength)
             runOnUiThread {
-                statusText.text = if (ok) "Tuned ${layer.label} to $key (${strength.name.lowercase()})"
+                statusText.text = if (ok)
+                    "Tuned ${layer.label} to $key (${strength.name.lowercase()})"
                 else "Tune failed"
             }
         }
