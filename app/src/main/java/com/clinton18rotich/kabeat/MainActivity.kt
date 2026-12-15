@@ -26,9 +26,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var clearAllButton: Button
     private lateinit var exportButton: Button
     private lateinit var generateIntroButton: Button
+    private lateinit var saveIntroButton: Button
     private lateinit var bpmInput: EditText
     private lateinit var barsGroup: RadioGroup
     private lateinit var layersList: ListView
+    private lateinit var savedIntrosList: ListView
     private lateinit var monitorCheckbox: CheckBox
     private lateinit var freeRecordCheckbox: CheckBox
     private lateinit var keySpinner: Spinner
@@ -45,6 +47,9 @@ class MainActivity : AppCompatActivity() {
 
     private val layers = mutableListOf<AudioLayer>()
     private lateinit var layersAdapter: ArrayAdapter<String>
+    private var savedIntros: List<File> = emptyList()
+    private lateinit var savedIntrosAdapter: ArrayAdapter<String>
+    private var lastGeneratedIntroFile: File? = null
 
     private var isInCountIn = false
     private var isRecording = false
@@ -73,9 +78,11 @@ class MainActivity : AppCompatActivity() {
         clearAllButton = findViewById(R.id.clearAllButton)
         exportButton = findViewById(R.id.exportButton)
         generateIntroButton = findViewById(R.id.generateIntroButton)
+        saveIntroButton = findViewById(R.id.saveIntroButton)
         bpmInput = findViewById(R.id.bpmInput)
         barsGroup = findViewById(R.id.barsGroup)
         layersList = findViewById(R.id.layersList)
+        savedIntrosList = findViewById(R.id.savedIntrosList)
         monitorCheckbox = findViewById(R.id.monitorCheckbox)
         freeRecordCheckbox = findViewById(R.id.freeRecordCheckbox)
         keySpinner = findViewById(R.id.keySpinner)
@@ -85,35 +92,40 @@ class MainActivity : AppCompatActivity() {
         tuneSpinner = findViewById(R.id.tuneSpinner)
         generateButton = findViewById(R.id.generateButton)
 
-        keySpinner.adapter = ArrayAdapter(
-            this, android.R.layout.simple_spinner_dropdown_item,
-            listOf("🎲 Random Key") + allKeys
-        )
-        styleSpinner.adapter = ArrayAdapter(
-            this, android.R.layout.simple_spinner_dropdown_item,
+        keySpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
+            listOf("🎲 Random Key") + allKeys)
+        styleSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
             listOf("Piano — Afrobeats", "Piano — Emotional", "Piano — Gospel", "Piano — Pop",
-                   "Guitar — Strum", "Guitar — Fingerpick", "Guitar + Piano")
-        )
-        progressionSpinner.adapter = ArrayAdapter(
-            this, android.R.layout.simple_spinner_dropdown_item,
-            listOf("Pop", "Emotional", "Afrobeats", "Gospel", "Blues")
-        )
-        tuneSpinner.adapter = ArrayAdapter(
-            this, android.R.layout.simple_spinner_dropdown_item,
-            listOf("Off", "Subtle", "Strong", "Robot")
-        )
+                   "Guitar — Strum", "Guitar — Fingerpick", "Guitar + Piano"))
+        progressionSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
+            listOf("Pop", "Emotional", "Afrobeats", "Gospel", "Blues"))
+        tuneSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
+            listOf("Off", "Subtle", "Strong", "Robot"))
 
         layersAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, mutableListOf())
         layersList.adapter = layersAdapter
-        layersList.setOnItemClickListener { _, _, position, _ ->
-            soloLayer(layers.getOrNull(position))
-        }
+        layersList.setOnItemClickListener { _, _, position, _ -> soloLayer(layers.getOrNull(position)) }
         layersList.setOnItemLongClickListener { _, _, position, _ ->
             val layer = layers.getOrNull(position)
-            if (layer != null) {
-                showLayerMenu(layer)
-                true
-            } else false
+            if (layer != null) { showLayerMenu(layer); true } else false
+        }
+
+        savedIntrosAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, mutableListOf())
+        savedIntrosList.adapter = savedIntrosAdapter
+        savedIntrosList.setOnItemClickListener { _, _, position, _ ->
+            val f = savedIntros.getOrNull(position) ?: return@setOnItemClickListener
+            mixer.playOnce(f)
+            statusText.text = "Playing saved: ${f.name}"
+        }
+        savedIntrosList.setOnItemLongClickListener { _, _, position, _ ->
+            val f = savedIntros.getOrNull(position) ?: return@setOnItemLongClickListener false
+            AlertDialog.Builder(this).setTitle("Delete saved intro?")
+                .setPositiveButton("Delete") { _, _ ->
+                    IntroStore.delete(f)
+                    refreshSavedIntros()
+                }
+                .setNegativeButton("Cancel", null).show()
+            true
         }
 
         recordButton.setOnClickListener {
@@ -130,6 +142,30 @@ class MainActivity : AppCompatActivity() {
         exportButton.setOnClickListener { exportMix() }
         generateButton.setOnClickListener { generateInstrumentLayer() }
         generateIntroButton.setOnClickListener { generateIntro() }
+        saveIntroButton.setOnClickListener { saveLastIntro() }
+
+        refreshSavedIntros()
+    }
+
+    private fun refreshSavedIntros() {
+        savedIntros = IntroStore.listIntros(filesDir)
+        savedIntrosAdapter.clear()
+        savedIntros.forEach { savedIntrosAdapter.add(it.name) }
+        savedIntrosAdapter.notifyDataSetChanged()
+    }
+
+    private fun saveLastIntro() {
+        val src = lastGeneratedIntroFile ?: run {
+            statusText.text = "No intro generated yet"
+            return
+        }
+        if (!src.exists()) {
+            statusText.text = "Last intro file missing"
+            return
+        }
+        val saved = IntroStore.saveIntro(src, filesDir)
+        refreshSavedIntros()
+        statusText.text = "💾 Saved ${saved.name}"
     }
 
     private fun resolveKey(): String {
@@ -153,9 +189,14 @@ class MainActivity : AppCompatActivity() {
                         statusText.text = "Intro generation failed"
                         return@runOnUiThread
                     }
-                    statusText.text = "Playing unique intro (key $key)..."
+                    lastGeneratedIntroFile = file
+                    saveIntroButton.isEnabled = true
+                    statusText.text = "▶ Playing new intro (key $key) — tap 💾 to save"
                     mixer.playOnce(file) {
-                        runOnUiThread { statusText.text = "Intro finished" }
+                        runOnUiThread {
+                            if (lastGeneratedIntroFile != null)
+                                statusText.text = "Intro done — tap 💾 to save, or 🎲 again for a new one"
+                        }
                     }
                 }
             }
@@ -166,8 +207,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showLayerMenu(layer: AudioLayer) {
         val options = arrayOf("Tune voice", "Delete layer")
-        AlertDialog.Builder(this)
-            .setTitle(layer.label)
+        AlertDialog.Builder(this).setTitle(layer.label)
             .setItems(options) { _, which ->
                 when (which) {
                     0 -> tuneVoice(layer)
@@ -200,9 +240,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun getSelectedBars(): Int = when (barsGroup.checkedRadioButtonId) {
-        R.id.bar1 -> 1
-        R.id.bar4 -> 4
-        else -> 2
+        R.id.bar1 -> 1; R.id.bar4 -> 4; else -> 2
     }
 
     private fun getBpm(): Int =
@@ -214,27 +252,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun checkPermissionAndRecord() {
-        val granted = ContextCompat.checkSelfPermission(
-            this, Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
+        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (granted) {
             if (freeRecordCheckbox.isChecked) startFreeRecording()
             else beginRecordingSequence()
         } else requestPermission.launch(Manifest.permission.RECORD_AUDIO)
     }
 
-    // ===== FREE RECORD MODE =====
     private fun startFreeRecording() {
         stopAllPlayback(false)
         val file = File(filesDir, "layer_${nextLayerId}_free_${System.currentTimeMillis()}.wav")
-        isFreeRecording = true
-        isRecording = true
+        isFreeRecording = true; isRecording = true
         recordButton.text = "Stop"
         statusText.text = "🔴 FREE RECORDING — tap Stop when done"
-
-        pcmRecorder.start(file, maxDurationMs = -1L) { _ ->
-            finishRecording(file)
-        }
+        pcmRecorder.start(file, -1L) { finishRecording(file) }
     }
 
     private fun stopFreeRecording() {
@@ -243,19 +274,13 @@ class MainActivity : AppCompatActivity() {
         pcmRecorder.stopAndFinalize()
     }
 
-    // ===== LOOP RECORD MODE =====
     private fun beginRecordingSequence() {
         stopAllPlayback(false)
         val bpm = getBpm()
         val recordMs = engine.getLoopDurationMs(bpm, getSelectedBars())
-
-        isInCountIn = true
-        recordButton.text = "Cancel"
+        isInCountIn = true; recordButton.text = "Cancel"
         statusText.text = "Get ready... 4 count-in beeps, then RECORDING for ${"%.1f".format(recordMs / 1000.0)}s"
-
-        engine.start(bpm, 1, { beat, _, total ->
-            statusText.text = "Count-in: ${beat + 1}/$total"
-        }, {
+        engine.start(bpm, 1, { beat, _, total -> statusText.text = "Count-in: ${beat + 1}/$total" }, {
             isInCountIn = false
             startActualRecording(recordMs)
         })
@@ -263,28 +288,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun startActualRecording(recordMs: Long) {
         val file = File(filesDir, "layer_${nextLayerId}_${System.currentTimeMillis()}.wav")
-        isRecording = true
-        recordButton.text = getString(R.string.stop)
-
-        val bars = getSelectedBars()
-        val barBeats = 4 * bars
-        val bpm = getBpm()
-        val beatMs = 60000L / bpm
-
+        isRecording = true; recordButton.text = getString(R.string.stop)
+        val bars = getSelectedBars(); val barBeats = 4 * bars
+        val bpm = getBpm(); val beatMs = 60000L / bpm
         if (monitorCheckbox.isChecked && layers.isNotEmpty()) {
-            try {
-                mixer.playLoop(layers.map { it.file }, loopDurationSamples())
-            } catch (e: Exception) {
-                statusText.text = "Monitor failed: ${e.message}"
-            }
+            try { mixer.playLoop(layers.map { it.file }, loopDurationSamples()) }
+            catch (e: Exception) { statusText.text = "Monitor failed: ${e.message}" }
         }
-
         var recBeat = 0
         val visualRunnable = object : Runnable {
             override fun run() {
                 if (!isRecording) return
-                val bar = recBeat / 4 + 1
-                val beat = recBeat % 4 + 1
+                val bar = recBeat / 4 + 1; val beat = recBeat % 4 + 1
                 statusText.text = "🔴 REC  Bar $bar/$bars · Beat $beat/4"
                 recBeat++
                 if (recBeat < barBeats) recordingHandler.postDelayed(this, beatMs)
@@ -292,13 +307,11 @@ class MainActivity : AppCompatActivity() {
         }
         statusText.text = "🔴 REC  Bar 1/$bars · Beat 1/4"
         recordingHandler.postDelayed(visualRunnable, beatMs)
-
         pcmRecorder.start(file, recordMs) { finishRecording(file) }
     }
 
     private fun cancelCountIn() {
-        isInCountIn = false
-        engine.stop()
+        isInCountIn = false; engine.stop()
         recordingHandler.removeCallbacksAndMessages(null)
         recordButton.text = getString(R.string.record)
         statusText.text = "Cancelled count-in"
@@ -315,25 +328,17 @@ class MainActivity : AppCompatActivity() {
     private fun finishRecording(file: File) {
         engine.stop()
         recordingHandler.removeCallbacksAndMessages(null)
-        isRecording = false
-        isFreeRecording = false
+        isRecording = false; isFreeRecording = false
         recordButton.text = getString(R.string.record)
         if (monitorCheckbox.isChecked) mixer.stop()
-
         if (!file.exists() || file.length() < 44) {
-            statusText.text = "Recording failed (empty)"
-            return
+            statusText.text = "Recording failed (empty)"; return
         }
-
         val layer = AudioLayer(nextLayerId++, file, label = "Layer ${nextLayerId - 1}")
-        layers.add(layer)
-        updateLayersUi()
-        playAllButton.isEnabled = true
-        clearAllButton.isEnabled = true
-        exportButton.isEnabled = true
-
+        layers.add(layer); updateLayersUi()
+        playAllButton.isEnabled = true; clearAllButton.isEnabled = true; exportButton.isEnabled = true
         if (freeRecordCheckbox.isChecked) {
-            statusText.text = "Saved ${layer.label} (free record) — tap it to play, or Play All to mix"
+            statusText.text = "Saved ${layer.label} (free record) — tap it to play"
         } else {
             statusText.text = "Saved ${layer.label} — looping ${layers.size} layer(s)..."
             startLoopPlayback()
@@ -353,35 +358,24 @@ class MainActivity : AppCompatActivity() {
             mixer.playLoop(layers.map { it.file }, loopDurationSamples())
             stopPlaybackButton.isEnabled = true
             statusText.text = "▶ Looping ${layers.size} layer(s)..."
-        } catch (e: Exception) {
-            statusText.text = "Play error: ${e.message}"
-        }
+        } catch (e: Exception) { statusText.text = "Play error: ${e.message}" }
     }
 
     private fun stopAllPlayback(updateStatus: Boolean = true) {
         try { mixer.stop() } catch (_: Exception) {}
         stopPlaybackButton.isEnabled = false
-        if (updateStatus && layers.isNotEmpty()) {
-            statusText.text = "Stopped. Tap Play All to loop."
-        }
+        if (updateStatus && layers.isNotEmpty()) statusText.text = "Stopped. Tap Play All to loop."
     }
 
     private fun soloLayer(layer: AudioLayer?) {
         if (layer == null) return
-        try {
-            stopAllPlayback(false)
-            mixer.playOnce(layer.file)
-            statusText.text = "Solo: ${layer.label}"
-        } catch (e: Exception) {
-            statusText.text = "Solo error: ${e.message}"
-        }
+        try { stopAllPlayback(false); mixer.playOnce(layer.file); statusText.text = "Solo: ${layer.label}" }
+        catch (e: Exception) { statusText.text = "Solo error: ${e.message}" }
     }
 
     private fun deleteLayer(layer: AudioLayer?) {
         if (layer == null) return
-        stopAllPlayback(false)
-        layer.file.delete()
-        layers.remove(layer)
+        stopAllPlayback(false); layer.file.delete(); layers.remove(layer)
         updateLayersUi()
         playAllButton.isEnabled = layers.isNotEmpty()
         clearAllButton.isEnabled = layers.isNotEmpty()
@@ -392,12 +386,9 @@ class MainActivity : AppCompatActivity() {
     private fun clearAllLayers() {
         stopAllPlayback(false)
         layers.forEach { it.file.delete() }
-        layers.clear()
-        nextLayerId = 1
+        layers.clear(); nextLayerId = 1
         updateLayersUi()
-        playAllButton.isEnabled = false
-        clearAllButton.isEnabled = false
-        exportButton.isEnabled = false
+        playAllButton.isEnabled = false; clearAllButton.isEnabled = false; exportButton.isEnabled = false
         statusText.text = "All layers cleared"
     }
 
@@ -408,37 +399,21 @@ class MainActivity : AppCompatActivity() {
             val style = styleSpinner.selectedItem.toString()
             val progression = progressionSpinner.selectedItem.toString()
             val withMelody = melodyCheckbox.isChecked
-            val bpm = getBpm()
-            val bars = getSelectedBars()
+            val bpm = getBpm(); val bars = getSelectedBars()
             val file = File(filesDir, "inst_${style.replace(" ", "_")}_${System.currentTimeMillis()}.wav")
-
             statusText.text = "Generating $style in $key ($progression) ..."
-
             thread {
                 val ok = Composer.generate(file, key, style, progression, bpm, bars, withMelody)
                 runOnUiThread {
-                    if (!ok) {
-                        statusText.text = "Generation failed"
-                        return@runOnUiThread
-                    }
-                    val layer = AudioLayer(
-                        nextLayerId++,
-                        file,
-                        isInstrument = true,
-                        label = "$style ($key)"
-                    )
-                    layers.add(layer)
-                    updateLayersUi()
-                    playAllButton.isEnabled = true
-                    clearAllButton.isEnabled = true
-                    exportButton.isEnabled = true
+                    if (!ok) { statusText.text = "Generation failed"; return@runOnUiThread }
+                    val layer = AudioLayer(nextLayerId++, file, isInstrument = true, label = "$style ($key)")
+                    layers.add(layer); updateLayersUi()
+                    playAllButton.isEnabled = true; clearAllButton.isEnabled = true; exportButton.isEnabled = true
                     statusText.text = "Generated ${layer.label} — looping"
                     startLoopPlayback()
                 }
             }
-        } catch (e: Exception) {
-            statusText.text = "Generate error: ${e.message}"
-        }
+        } catch (e: Exception) { statusText.text = "Generate error: ${e.message}" }
     }
 
     private fun exportMix() {
@@ -447,19 +422,14 @@ class MainActivity : AppCompatActivity() {
             stopAllPlayback(false)
             val target = loopDurationSamples()
             val tracks = layers.mapNotNull { WavUtils.readWav(it.file) }
-            if (tracks.isEmpty()) {
-                statusText.text = "Nothing to export"
-                return
-            }
+            if (tracks.isEmpty()) { statusText.text = "Nothing to export"; return }
             val mix = WavUtils.mixTracks(tracks, target)
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
             val out = File(dir, "kabeat_mix_$stamp.wav")
             WavUtils.writeWav(out, mix)
             statusText.text = "Exported: Download/${out.name}"
-        } catch (e: Exception) {
-            statusText.text = "Export failed: ${e.message}"
-        }
+        } catch (e: Exception) { statusText.text = "Export failed: ${e.message}" }
     }
 
     override fun onDestroy() {
