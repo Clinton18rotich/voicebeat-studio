@@ -15,7 +15,13 @@ class PcmRecorder {
     private val recording = AtomicBoolean(false)
     private var worker: Thread? = null
     private val handler = Handler(Looper.getMainLooper())
+    private var currentFile: File? = null
+    private var onDoneCb: ((ShortArray) -> Unit)? = null
 
+    /**
+     * @param maxDurationMs if > 0, stops at that length (looped mode).
+     *                      if <= 0, records indefinitely until stop() is called (free mode).
+     */
     @SuppressLint("MissingPermission")
     fun start(
         file: File,
@@ -23,6 +29,9 @@ class PcmRecorder {
         onDone: (ShortArray) -> Unit
     ) {
         stop()
+
+        currentFile = file
+        onDoneCb = onDone
 
         val sampleRate = WavUtils.SAMPLE_RATE
         val minBuf = AudioRecord.getMinBufferSize(
@@ -47,22 +56,20 @@ class PcmRecorder {
         recording.set(true)
         rec.startRecording()
 
-        val targetSamples = (maxDurationMs / 1000.0 * sampleRate).toInt()
-        if (targetSamples <= 0) {
-            handler.post { onDone(ShortArray(0)) }
-            return
-        }
+        val freeMode = maxDurationMs <= 0
+        val targetSamples = if (freeMode) Int.MAX_VALUE else (maxDurationMs / 1000.0 * sampleRate).toInt()
 
         worker = Thread {
-            val out = ShortArray(targetSamples)
-            var offset = 0
+            val builder = ArrayList<Short>(if (freeMode) 44100 * 30 else targetSamples.coerceAtMost(44100 * 60))
             val tmp = ShortArray(2048)
-            while (recording.get() && offset < targetSamples) {
-                val toRead = minOf(tmp.size, targetSamples - offset)
+            var totalRead = 0
+
+            while (recording.get() && totalRead < targetSamples) {
+                val toRead = minOf(tmp.size, targetSamples - totalRead)
                 val n = rec.read(tmp, 0, toRead)
                 if (n > 0) {
-                    System.arraycopy(tmp, 0, out, offset, n)
-                    offset += n
+                    for (i in 0 until n) builder.add(tmp[i])
+                    totalRead += n
                 }
             }
             try {
@@ -71,22 +78,31 @@ class PcmRecorder {
             } catch (_: Exception) {}
             audioRecord = null
 
-            val finalSamples = if (offset < targetSamples) {
+            val out = ShortArray(builder.size) { builder[it] }
+            val finalSamples = if (freeMode) {
+                out
+            } else if (out.size < targetSamples) {
                 val padded = ShortArray(targetSamples)
-                System.arraycopy(out, 0, padded, 0, offset)
+                System.arraycopy(out, 0, padded, 0, out.size)
                 padded
             } else out
 
-            WavUtils.writeWav(file, finalSamples)
-            handler.post { onDone(finalSamples) }
+            if (finalSamples.isNotEmpty()) {
+                WavUtils.writeWav(file, finalSamples)
+            }
+            handler.post { onDoneCb?.invoke(finalSamples) }
         }.also { it.start() }
+    }
+
+    /** Call this from free-record mode when the user taps Stop */
+    fun stopAndFinalize() {
+        if (!recording.get()) return
+        recording.set(false)
     }
 
     fun stop() {
         recording.set(false)
-        try {
-            worker?.join(500)
-        } catch (_: Exception) {}
+        try { worker?.join(500) } catch (_: Exception) {}
         worker = null
     }
 

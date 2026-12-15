@@ -34,13 +34,10 @@
         android:layout_marginTop="8dp"
         android:orientation="horizontal"
         android:gravity="center">
-
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="BPM: " />
         <EditText android:id="@+id/bpmInput" android:layout_width="64dp" android:layout_height="wrap_content"
-            android:inputType="number" android:text="90" android:gravity="center" />
-
+            android:inputType="number" android:text="95" android:gravity="center" />
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:text="Bars: " />
-
         <RadioGroup android:id="@+id/barsGroup" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal">
             <RadioButton android:id="@+id/bar1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="1" />
             <RadioButton android:id="@+id/bar2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="2" android:checked="true" />
@@ -48,11 +45,11 @@
         </RadioGroup>
     </LinearLayout>
 
-    <CheckBox
-        android:id="@+id/monitorCheckbox"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Monitor loop while recording (headphones only)"
+    <CheckBox android:id="@+id/freeRecordCheckbox" android:layout_width="wrap_content"
+        android:layout_height="wrap_content" android:text="Free record (no auto-stop, no count-in)" />
+
+    <CheckBox android:id="@+id/monitorCheckbox" android:layout_width="wrap_content"
+        android:layout_height="wrap_content" android:text="Monitor loop while recording (headphones only)"
         android:textSize="12sp" />
 
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"

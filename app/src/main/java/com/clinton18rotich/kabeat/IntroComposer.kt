@@ -10,6 +10,7 @@ object IntroComposer {
         "Vybz Hi Piano Intro",
         "Vybz Hi Piano Intro",
         "Vybz Hi Piano Intro",
+        "Vybz Hi Piano Intro",
         "Jamaican Hi Drop",
         "Dancehall Riddim",
         "Reggae Skank",
@@ -31,7 +32,7 @@ object IntroComposer {
         return try {
             val sr = WavUtils.SAMPLE_RATE
             val beatSamples = (60.0 / bpm * sr).toInt()
-            val total = beatSamples * 8 // 2 bars (8 beats) for the extended "Hi" pulse
+            val total = beatSamples * 8 // 2 bars
             val mix = FloatArray(total)
             val rng = Random(seed)
 
@@ -41,7 +42,6 @@ object IntroComposer {
             val template = templates[rng.nextInt(templates.size)]
             val baseIdx = scale.indexOfFirst { it >= root + 12 }.coerceAtLeast(0)
 
-            // Harmony pad enters beat 2
             val chord = MusicTheory.chordNotes(root, minor, isMinorChord = false)
             for ((i, m) in chord.withIndex()) {
                 val freq = MusicTheory.midiToFreq(m)
@@ -49,12 +49,11 @@ object IntroComposer {
                 addTo(mix, pad, ((1.5 + i * 0.1) * beatSamples).toInt(), 0.26f)
             }
 
-            // Bass impact beat 1
             val bass = SynthGuitar.pluck(MusicTheory.midiToFreq(root - 12), sr, 1.4, 0.3)
             addTo(mix, bass, 0, 0.5f)
 
             when (template) {
-                "Vybz Hi Piano Intro" -> vybzHiPianoIntro(mix, beatSamples, sr, root, scale, rng)
+                "Vybz Hi Piano Intro" -> vybzHiPianoIntro(mix, beatSamples, sr, rng)
                 "Jamaican Hi Drop" -> jamaicanHiDrop(mix, beatSamples, sr, root, chord, rng)
                 "Dancehall Riddim" -> dancehallRiddim(mix, beatSamples, sr, root, chord, scale, baseIdx, rng)
                 "Reggae Skank" -> reggaeSkank(mix, beatSamples, sr, root, chord, scale, baseIdx, rng)
@@ -73,57 +72,74 @@ object IntroComposer {
         }
     }
 
-    // ===== VYBZ KARTEL "HI" INTRO (first 20–30 seconds feel) =====
-    // Repeating high piano pulse -> drops octave + dissonant 2nd -> moves down chord roots
-    private fun vybzHiPianoIntro(
-        mix: FloatArray, beatSamples: Int, sr: Int, root: Int, scale: List<Int>, rng: Random
-    ) {
-        // Pick a high root note for the pulse (root + 2 octaves)
-        val highRoot = root + 24
-        val lowRoot = root + 12
-        val second = highRoot + 1 // dissonant 2nd (like E + D# clash)
-        val next1 = highRoot - 4  // C# style drop
-        val next2 = highRoot - 7  // A style drop
+    /**
+     * Vybz Kartel "Hi" intro — based on actual user-hummed analysis:
+     * Detected notes: E4 → G4 → F#4 → F#4 → A4 → A4 → G4 → G4 → D4
+     * Most frequent: G4, F#4, E4, A4, D4
+     * Key: G major / E minor
+     * BPM: 95
+     * Structure: 2 bars of 8 notes each (each note = 1/4 beat = 16th-ish)
+     */
+    private fun vybzHiPianoIntro(mix: FloatArray, beatSamples: Int, sr: Int, rng: Random) {
+        // MIDI note numbers for detected pitches
+        val E4 = 64
+        val Fsh4 = 66
+        val G4 = 67
+        val A4 = 69
+        val D4 = 62
+        val D3 = 50
+        val Fsh3 = 54
+        val A3 = 57
+        val G3 = 55
 
-        // 2 bars of 8th-note pulses = 16 hits
-        val totalHits = 16
-        for (i in 0 until totalHits) {
-            val onset = (i * 0.5 * beatSamples).toInt()
+        // Detected melody sequence (from user hum)
+        val melody = listOf(
+            Triple(E4, 0.5, 0.75f),   // E4
+            Triple(G4, 0.5, 0.7f),    // G4
+            Triple(Fsh4, 0.25, 0.65f), // F#4 (quick)
+            Triple(Fsh4, 0.25, 0.65f), // F#4
+            Triple(A4, 0.5, 0.75f),   // A4
+            Triple(A4, 0.5, 0.7f),    // A4
+            Triple(G4, 0.5, 0.7f),    // G4
+            Triple(G4, 0.5, 0.7f),    // G4
+            Triple(D4, 1.0, 0.8f),    // D4 (longer)
+        )
 
-            // First 8 hits: just the high pulse (hypnotic)
-            if (i < 8) {
-                val vel = if (i % 4 == 0) 0.75f else 0.55f
-                val n = SynthPiano.note(MusicTheory.midiToFreq(highRoot), sr, 0.38, vel)
-                addTo(mix, n, onset, 0.55f)
+        var cursor = 0.0 // in beats
+        for ((midi, durBeats, vel) in melody) {
+            val onset = (cursor * beatSamples).toInt()
+            if (onset < mix.size) {
+                val n = SynthPiano.note(MusicTheory.midiToFreq(midi), sr, durBeats * 0.7, vel)
+                addTo(mix, n, onset, 0.6f)
             }
-            // Hits 8-11: add low octave + dissonant 2nd
-            else if (i < 12) {
-                val nHigh = SynthPiano.note(MusicTheory.midiToFreq(highRoot), sr, 0.38, 0.55f)
-                val nLow = SynthPiano.note(MusicTheory.midiToFreq(lowRoot), sr, 0.45, 0.65f)
-                val nSec = SynthPiano.note(MusicTheory.midiToFreq(second), sr, 0.30, 0.35f)
-                addTo(mix, nHigh, onset, 0.45f)
-                addTo(mix, nLow, onset, 0.45f)
-                addTo(mix, nSec, onset, 0.28f)
+            // Left-hand bass octave below on every other note
+            if (midi >= D4) {
+                val bassMidi = when (midi) {
+                    G4 -> G3
+                    A4 -> A3
+                    Fsh4 -> Fsh3
+                    D4 -> D3
+                    else -> midi - 12
+                }
+                val bassNote = SynthPiano.note(MusicTheory.midiToFreq(bassMidi), sr, durBeats * 1.2, 0.55f)
+                addTo(mix, bassNote, onset, 0.35f)
             }
-            // Hits 12-13: drop to C#
-            else if (i < 14) {
-                val n = SynthPiano.note(MusicTheory.midiToFreq(next1), sr, 0.45, 0.65f)
-                addTo(mix, n, onset, 0.55f)
-            }
-            // Hits 14-15: drop to A
-            else {
-                val n = SynthPiano.note(MusicTheory.midiToFreq(next2), sr, 0.55, 0.65f)
-                addTo(mix, n, onset, 0.55f)
-            }
+            cursor += durBeats
         }
 
-        // Subtle low piano echo on beat 1 & 5 (mimics the "Hi" room reverb)
-        val echo = SynthPiano.note(MusicTheory.midiToFreq(lowRoot), sr, 1.5, 0.35f)
-        addTo(mix, echo, 0, 0.25f)
-        addTo(mix, echo, (4.0 * beatSamples).toInt(), 0.20f)
+        // Repeat the melody once more for the 2nd bar
+        cursor = 0.0
+        for ((midi, durBeats, vel) in melody) {
+            val onset = (cursor * beatSamples).toInt() + beatSamples * 4
+            if (onset < mix.size) {
+                val n = SynthPiano.note(MusicTheory.midiToFreq(midi), sr, durBeats * 0.7, vel)
+                addTo(mix, n, onset, 0.55f)
+            }
+            cursor += durBeats
+        }
     }
 
-    // ===== JAMAICAN / REGGAE / DANCEHALL TEMPLATES =====
+    // ===== OTHER TEMPLATES (unchanged) =====
 
     private fun jamaicanHiDrop(
         mix: FloatArray, beatSamples: Int, sr: Int,
@@ -217,8 +233,6 @@ object IntroComposer {
             addTo(mix, n, ((1.5 + i * 0.5) * beatSamples).toInt(), 0.42f)
         }
     }
-
-    // ===== OTHER TEMPLATES =====
 
     private fun pianoHookPop(mix: FloatArray, beatSamples: Int, sr: Int, scale: List<Int>, baseIdx: Int, rng: Random) {
         val degrees = intArrayOf(0, 2, 4, 2, 4, 5, 4)

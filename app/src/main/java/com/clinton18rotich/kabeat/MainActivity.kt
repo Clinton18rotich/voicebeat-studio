@@ -16,7 +16,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.concurrent.thread
-import kotlin.random.Random
 
 class MainActivity : AppCompatActivity() {
 
@@ -31,6 +30,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var barsGroup: RadioGroup
     private lateinit var layersList: ListView
     private lateinit var monitorCheckbox: CheckBox
+    private lateinit var freeRecordCheckbox: CheckBox
     private lateinit var keySpinner: Spinner
     private lateinit var styleSpinner: Spinner
     private lateinit var progressionSpinner: Spinner
@@ -48,6 +48,7 @@ class MainActivity : AppCompatActivity() {
 
     private var isInCountIn = false
     private var isRecording = false
+    private var isFreeRecording = false
     private var nextLayerId = 1
 
     private val allKeys = listOf("C Major", "D Major", "E Major", "F Major", "G Major", "A Major", "B Major",
@@ -55,8 +56,10 @@ class MainActivity : AppCompatActivity() {
 
     private val requestPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) beginRecordingSequence()
-            else statusText.text = "Mic permission denied"
+            if (granted) {
+                if (freeRecordCheckbox.isChecked) startFreeRecording()
+                else beginRecordingSequence()
+            } else statusText.text = "Mic permission denied"
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,6 +77,7 @@ class MainActivity : AppCompatActivity() {
         barsGroup = findViewById(R.id.barsGroup)
         layersList = findViewById(R.id.layersList)
         monitorCheckbox = findViewById(R.id.monitorCheckbox)
+        freeRecordCheckbox = findViewById(R.id.freeRecordCheckbox)
         keySpinner = findViewById(R.id.keySpinner)
         styleSpinner = findViewById(R.id.styleSpinner)
         progressionSpinner = findViewById(R.id.progressionSpinner)
@@ -109,14 +113,13 @@ class MainActivity : AppCompatActivity() {
             if (layer != null) {
                 showLayerMenu(layer)
                 true
-            } else {
-                false
-            }
+            } else false
         }
 
         recordButton.setOnClickListener {
             when {
                 isInCountIn -> cancelCountIn()
+                isFreeRecording -> stopFreeRecording()
                 isRecording -> stopRecordingEarly()
                 else -> checkPermissionAndRecord()
             }
@@ -203,7 +206,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun getBpm(): Int =
-        bpmInput.text.toString().toIntOrNull()?.coerceIn(40, 240) ?: 90
+        bpmInput.text.toString().toIntOrNull()?.coerceIn(40, 240) ?: 95
 
     private fun loopDurationSamples(): Int {
         val ms = engine.getLoopDurationMs(getBpm(), getSelectedBars())
@@ -214,10 +217,33 @@ class MainActivity : AppCompatActivity() {
         val granted = ContextCompat.checkSelfPermission(
             this, Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
-        if (granted) beginRecordingSequence()
-        else requestPermission.launch(Manifest.permission.RECORD_AUDIO)
+        if (granted) {
+            if (freeRecordCheckbox.isChecked) startFreeRecording()
+            else beginRecordingSequence()
+        } else requestPermission.launch(Manifest.permission.RECORD_AUDIO)
     }
 
+    // ===== FREE RECORD MODE =====
+    private fun startFreeRecording() {
+        stopAllPlayback(false)
+        val file = File(filesDir, "layer_${nextLayerId}_free_${System.currentTimeMillis()}.wav")
+        isFreeRecording = true
+        isRecording = true
+        recordButton.text = "Stop"
+        statusText.text = "🔴 FREE RECORDING — tap Stop when done"
+
+        pcmRecorder.start(file, maxDurationMs = -1L) { _ ->
+            finishRecording(file)
+        }
+    }
+
+    private fun stopFreeRecording() {
+        if (!isFreeRecording) return
+        statusText.text = "Stopping free recording..."
+        pcmRecorder.stopAndFinalize()
+    }
+
+    // ===== LOOP RECORD MODE =====
     private fun beginRecordingSequence() {
         stopAllPlayback(false)
         val bpm = getBpm()
@@ -279,7 +305,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun stopRecordingEarly() {
-        pcmRecorder.stop()
+        pcmRecorder.stopAndFinalize()
         recordingHandler.removeCallbacksAndMessages(null)
         isRecording = false
         recordButton.text = getString(R.string.record)
@@ -290,8 +316,14 @@ class MainActivity : AppCompatActivity() {
         engine.stop()
         recordingHandler.removeCallbacksAndMessages(null)
         isRecording = false
+        isFreeRecording = false
         recordButton.text = getString(R.string.record)
         if (monitorCheckbox.isChecked) mixer.stop()
+
+        if (!file.exists() || file.length() < 44) {
+            statusText.text = "Recording failed (empty)"
+            return
+        }
 
         val layer = AudioLayer(nextLayerId++, file, label = "Layer ${nextLayerId - 1}")
         layers.add(layer)
@@ -299,8 +331,13 @@ class MainActivity : AppCompatActivity() {
         playAllButton.isEnabled = true
         clearAllButton.isEnabled = true
         exportButton.isEnabled = true
-        statusText.text = "Saved ${layer.label} — looping ${layers.size} layer(s)..."
-        startLoopPlayback()
+
+        if (freeRecordCheckbox.isChecked) {
+            statusText.text = "Saved ${layer.label} (free record) — tap it to play, or Play All to mix"
+        } else {
+            statusText.text = "Saved ${layer.label} — looping ${layers.size} layer(s)..."
+            startLoopPlayback()
+        }
     }
 
     private fun updateLayersUi() {
