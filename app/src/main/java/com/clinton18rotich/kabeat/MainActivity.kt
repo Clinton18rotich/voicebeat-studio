@@ -78,45 +78,7 @@ class MainActivity : AppCompatActivity() {
             listOf("Guitar Strum", "Piano Arpeggio", "Guitar + Piano")
         )
 
-        layersAdapter = object : ArrayAdapter<String>(
-            this, android.R.layout.simple_list_item_1, mutableListOf()
-        ) {
-            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val row = (super.getView(position, convertView, parent) as LinearLayout).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    removeAllViews()
-                }
-                val label = TextView(context).apply {
-                    text = getItem(position) ?: ""
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    textSize = 15f
-                    setPadding(16, 24, 16, 24)
-                }
-                val playBtn = Button(context).apply {
-                    text = "▶"
-                    textSize = 16f
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                    )
-                }
-                val delBtn = Button(context).apply {
-                    text = "🗑"
-                    textSize = 16f
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                    )
-                }
-                val idx = position
-                playBtn.setOnClickListener { soloLayer(layers.getOrNull(idx)) }
-                delBtn.setOnClickListener { deleteLayer(layers.getOrNull(idx)) }
-                row.addView(label)
-                row.addView(playBtn)
-                row.addView(delBtn)
-                return row
-            }
-        }
-        // hack: don't replace view with LinearLayout since parent expects TextView
-        // Instead use a simple string list with buttons below; keep simple rows here:
+        layersAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, mutableListOf())
         layersList.adapter = layersAdapter
         layersList.setOnItemClickListener { _, _, position, _ -> soloLayer(layers.getOrNull(position)) }
         layersList.setOnItemLongClickListener { _, _, position, _ ->
@@ -147,9 +109,7 @@ class MainActivity : AppCompatActivity() {
         bpmInput.text.toString().toIntOrNull()?.coerceIn(40, 240) ?: 90
 
     private fun loopDurationSamples(): Int {
-        val bpm = getBpm()
-        val bars = getSelectedBars()
-        val ms = engine.getLoopDurationMs(bpm, bars)
+        val ms = engine.getLoopDurationMs(getBpm(), getSelectedBars())
         return (ms / 1000.0 * WavUtils.SAMPLE_RATE).toInt()
     }
 
@@ -164,8 +124,7 @@ class MainActivity : AppCompatActivity() {
     private fun beginRecordingSequence() {
         stopAllPlayback(false)
         val bpm = getBpm()
-        val bars = getSelectedBars()
-        val recordMs = engine.getLoopDurationMs(bpm, bars)
+        val recordMs = engine.getLoopDurationMs(bpm, getSelectedBars())
 
         isInCountIn = true
         recordButton.text = "Cancel"
@@ -189,12 +148,14 @@ class MainActivity : AppCompatActivity() {
         val bpm = getBpm()
         val beatMs = 60000L / bpm
 
-        // Monitor loop (optional)
         if (monitorCheckbox.isChecked && layers.isNotEmpty()) {
-            mixer.playLoop(layers.map { it.file }, loopDurationSamples())
+            try {
+                mixer.playLoop(layers.map { it.file }, loopDurationSamples())
+            } catch (e: Exception) {
+                statusText.text = "Monitor failed: ${e.message}"
+            }
         }
 
-        // Visual beat counter
         var recBeat = 0
         val visualRunnable = object : Runnable {
             override fun run() {
@@ -209,10 +170,7 @@ class MainActivity : AppCompatActivity() {
         statusText.text = "🔴 REC  Bar 1/$bars · Beat 1/4"
         recordingHandler.postDelayed(visualRunnable, beatMs)
 
-        pcmRecorder.start(file, recordMs) { _ ->
-            // called on main thread when recording finishes
-            finishRecording(file)
-        }
+        pcmRecorder.start(file, recordMs) { finishRecording(file) }
     }
 
     private fun cancelCountIn() {
@@ -244,7 +202,7 @@ class MainActivity : AppCompatActivity() {
         playAllButton.isEnabled = true
         clearAllButton.isEnabled = true
         exportButton.isEnabled = true
-        statusText.text = "Saved Layer ${layer.id} — looping ${layers.size} layer(s)..."
+        statusText.text = "Saved ${layer.label} — looping ${layers.size} layer(s)..."
         startLoopPlayback()
     }
 
@@ -255,15 +213,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startLoopPlayback() {
-        stopAllPlayback(false)
-        if (layers.isEmpty()) return
-        mixer.playLoop(layers.map { it.file }, loopDurationSamples())
-        stopPlaybackButton.isEnabled = true
-        statusText.text = "▶ Looping ${layers.size} layer(s)..."
+        try {
+            stopAllPlayback(false)
+            if (layers.isEmpty()) return
+            mixer.playLoop(layers.map { it.file }, loopDurationSamples())
+            stopPlaybackButton.isEnabled = true
+            statusText.text = "▶ Looping ${layers.size} layer(s)..."
+        } catch (e: Exception) {
+            statusText.text = "Play error: ${e.message}"
+        }
     }
 
     private fun stopAllPlayback(updateStatus: Boolean = true) {
-        mixer.stop()
+        try { mixer.stop() } catch (_: Exception) {}
         stopPlaybackButton.isEnabled = false
         if (updateStatus && layers.isNotEmpty()) {
             statusText.text = "Stopped. Tap Play All to loop."
@@ -272,9 +234,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun soloLayer(layer: AudioLayer?) {
         if (layer == null) return
-        stopAllPlayback(false)
-        mixer.playOnce(layer.file)
-        statusText.text = "Solo: ${layer.label}"
+        try {
+            stopAllPlayback(false)
+            mixer.playOnce(layer.file)
+            statusText.text = "Solo: ${layer.label}"
+        } catch (e: Exception) {
+            statusText.text = "Solo error: ${e.message}"
+        }
     }
 
     private fun deleteLayer(layer: AudioLayer?) {
@@ -302,48 +268,52 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun generateInstrumentLayer() {
-        stopAllPlayback(false)
-        val key = keySpinner.selectedItem.toString()
-        val style = styleSpinner.selectedItem.toString()
-        val bpm = getBpm()
-        val bars = getSelectedBars()
-        val file = File(filesDir, "inst_${style.replace(" ", "_")}_${System.currentTimeMillis()}.wav")
+        try {
+            stopAllPlayback(false)
+            val key = keySpinner.selectedItem.toString()
+            val style = styleSpinner.selectedItem.toString()
+            val bpm = getBpm()
+            val bars = getSelectedBars()
+            val file = File(filesDir, "inst_${style.replace(" ", "_")}_${System.currentTimeMillis()}.wav")
 
-        statusText.text = "Generating $style in $key ..."
-        val ok = InstrumentGenerator.generate(file, key, style, bpm, bars)
-        if (!ok) {
-            statusText.text = "Generation failed"
-            return
+            statusText.text = "Generating $style in $key ..."
+            val ok = InstrumentGenerator.generate(file, key, style, bpm, bars)
+            if (!ok) {
+                statusText.text = "Generation failed"
+                return
+            }
+            val layer = AudioLayer(
+                nextLayerId++,
+                file,
+                isInstrument = true,
+                label = "$style ($key)"
+            )
+            layers.add(layer)
+            updateLayersUi()
+            playAllButton.isEnabled = true
+            clearAllButton.isEnabled = true
+            exportButton.isEnabled = true
+            statusText.text = "Generated ${layer.label} — looping"
+            startLoopPlayback()
+        } catch (e: Exception) {
+            statusText.text = "Generate error: ${e.message}"
         }
-        val layer = AudioLayer(
-            nextLayerId++,
-            file,
-            isInstrument = true,
-            label = "$style ($key)"
-        )
-        layers.add(layer)
-        updateLayersUi()
-        playAllButton.isEnabled = true
-        clearAllButton.isEnabled = true
-        exportButton.isEnabled = true
-        statusText.text = "Generated ${layer.label} — tapping Play All to loop"
-        startLoopPlayback()
     }
 
     private fun exportMix() {
         if (layers.isEmpty()) return
-        stopAllPlayback(false)
-        val target = loopDurationSamples()
-        val tracks = layers.mapNotNull { WavUtils.readWav(it.file) }
-        if (tracks.isEmpty()) {
-            statusText.text = "Nothing to export"
-            return
-        }
-        val mix = WavUtils.mixTracks(tracks, target)
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "")
-        val out = File(dir, "kabeat_mix_$stamp.wav")
         try {
+            stopAllPlayback(false)
+            val target = loopDurationSamples()
+            val tracks = layers.mapNotNull { WavUtils.readWav(it.file) }
+            if (tracks.isEmpty()) {
+                statusText.text = "Nothing to export"
+                return
+            }
+            val mix = WavUtils.mixTracks(tracks, target)
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            val out = File(dir, "kabeat_mix_$stamp.wav")
             WavUtils.writeWav(out, mix)
             statusText.text = "Exported: Download/${out.name}"
         } catch (e: Exception) {
@@ -354,8 +324,8 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         stopAllPlayback(false)
-        engine.release()
-        pcmRecorder.release()
-        mixer.stop()
+        try { engine.release() } catch (_: Exception) {}
+        try { pcmRecorder.release() } catch (_: Exception) {}
+        try { mixer.stop() } catch (_: Exception) {}
     }
 }

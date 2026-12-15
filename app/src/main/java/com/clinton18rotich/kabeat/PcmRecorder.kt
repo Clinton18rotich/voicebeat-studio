@@ -30,7 +30,7 @@ class PcmRecorder {
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT
         )
-        val bufSize = maxOf(minBuf, sampleRate) // ~1s buffer minimum
+        val bufSize = maxOf(minBuf * 2, 4096)
 
         val rec = AudioRecord(
             MediaRecorder.AudioSource.MIC,
@@ -39,11 +39,19 @@ class PcmRecorder {
             AudioFormat.ENCODING_PCM_16BIT,
             bufSize
         )
+        if (rec.state != AudioRecord.STATE_INITIALIZED) {
+            handler.post { onDone(ShortArray(0)) }
+            return
+        }
         audioRecord = rec
         recording.set(true)
         rec.startRecording()
 
         val targetSamples = (maxDurationMs / 1000.0 * sampleRate).toInt()
+        if (targetSamples <= 0) {
+            handler.post { onDone(ShortArray(0)) }
+            return
+        }
 
         worker = Thread {
             val out = ShortArray(targetSamples)
@@ -63,7 +71,6 @@ class PcmRecorder {
             } catch (_: Exception) {}
             audioRecord = null
 
-            // Trim/pad to exact target length
             val finalSamples = if (offset < targetSamples) {
                 val padded = ShortArray(targetSamples)
                 System.arraycopy(out, 0, padded, 0, offset)
@@ -77,7 +84,9 @@ class PcmRecorder {
 
     fun stop() {
         recording.set(false)
-        worker?.join(500)
+        try {
+            worker?.join(500)
+        } catch (_: Exception) {}
         worker = null
     }
 

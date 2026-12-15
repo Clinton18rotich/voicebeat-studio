@@ -15,6 +15,32 @@ class AudioMixer {
     private var worker: Thread? = null
     private val handler = Handler(Looper.getMainLooper())
 
+    private fun buildTrack(): AudioTrack {
+        val minBuf = AudioTrack.getMinBufferSize(
+            WavUtils.SAMPLE_RATE,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        )
+        val bufferSize = maxOf(minBuf, 8192)
+        return AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(WavUtils.SAMPLE_RATE)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setBufferSizeInBytes(bufferSize)
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+    }
+
     fun playLoop(tracksFiles: List<File>, loopSamples: Int, onStopped: (() -> Unit)? = null) {
         stop()
 
@@ -22,89 +48,81 @@ class AudioMixer {
         if (pcmTracks.isEmpty()) return
 
         val mix = WavUtils.mixTracks(pcmTracks, loopSamples)
+        if (mix.isEmpty()) return
 
-        val audioTrack = AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
-            )
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(WavUtils.SAMPLE_RATE)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .build()
-            )
-            .setBufferSizeInBytes(maxOf(mix.size * 2, 8192))
-            .setTransferMode(AudioTrack.MODE_STATIC)
-            .build()
-
+        val audioTrack = buildTrack()
         track = audioTrack
-        audioTrack.write(mix, 0, mix.size)
-        audioTrack.setLoopPoints(0, mix.size, -1)
         playing.set(true)
-        audioTrack.play()
 
         worker = Thread {
-            while (playing.get()) {
-                Thread.sleep(100)
-            }
             try {
-                audioTrack.stop()
-                audioTrack.release()
-            } catch (_: Exception) {}
-            track = null
-            handler.post { onStopped?.invoke() }
+                audioTrack.play()
+                val chunk = 2048
+                var offset = 0
+                while (playing.get()) {
+                    val remaining = mix.size - offset
+                    val toWrite = minOf(chunk, remaining)
+                    val written = audioTrack.write(mix, offset, toWrite)
+                    if (written <= 0) break
+                    offset += written
+                    if (offset >= mix.size) offset = 0
+                }
+            } catch (_: Exception) {
+            } finally {
+                try {
+                    audioTrack.stop()
+                    audioTrack.release()
+                } catch (_: Exception) {}
+                track = null
+                handler.post { onStopped?.invoke() }
+            }
         }.also { it.start() }
     }
 
     fun playOnce(file: File, onDone: (() -> Unit)? = null) {
         stop()
         val pcm = WavUtils.readWav(file) ?: return
-        val audioTrack = AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
-            )
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(WavUtils.SAMPLE_RATE)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .build()
-            )
-            .setBufferSizeInBytes(maxOf(pcm.size * 2, 8192))
-            .setTransferMode(AudioTrack.MODE_STATIC)
-            .build()
+        if (pcm.isEmpty()) return
 
+        val audioTrack = buildTrack()
         track = audioTrack
-        audioTrack.write(pcm, 0, pcm.size)
         playing.set(true)
-        audioTrack.play()
 
-        val durationMs = (pcm.size.toLong() * 1000 / WavUtils.SAMPLE_RATE)
-        handler.postDelayed({
-            if (playing.get()) {
+        worker = Thread {
+            try {
+                audioTrack.play()
+                val chunk = 2048
+                var offset = 0
+                while (playing.get() && offset < pcm.size) {
+                    val toWrite = minOf(chunk, pcm.size - offset)
+                    val written = audioTrack.write(pcm, offset, toWrite)
+                    if (written <= 0) break
+                    offset += written
+                }
+                // let the buffer drain
+                Thread.sleep(200)
+            } catch (_: Exception) {
+            } finally {
                 try {
                     audioTrack.stop()
                     audioTrack.release()
                 } catch (_: Exception) {}
                 track = null
                 playing.set(false)
-                onDone?.invoke()
+                handler.post { onDone?.invoke() }
             }
-        }, durationMs)
+        }.also { it.start() }
     }
 
     fun stop() {
         playing.set(false)
-        worker?.join(200)
+        try {
+            worker?.join(500)
+        } catch (_: Exception) {}
         worker = null
         try {
+            track?.pause()
+            track?.flush()
             track?.stop()
             track?.release()
         } catch (_: Exception) {}
