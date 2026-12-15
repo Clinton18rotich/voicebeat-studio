@@ -52,7 +52,7 @@
         android:id="@+id/monitorCheckbox"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Monitor loop while recording (use headphones)"
+        android:text="Monitor loop while recording (headphones only)"
         android:textSize="12sp" />
 
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -76,23 +76,41 @@
         android:layout_marginTop="4dp" android:text="Export Mix WAV" android:enabled="false" />
 
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:layout_marginTop="10dp" android:text="Auto Instrument Generator"
+        android:layout_marginTop="10dp" android:text="🎹 Smart Instrument Generator"
         android:textStyle="bold" />
 
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="horizontal" android:gravity="center">
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Key: " />
         <Spinner android:id="@+id/keySpinner" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
+    </LinearLayout>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center">
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Style: " />
         <Spinner android:id="@+id/styleSpinner" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
     </LinearLayout>
 
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Progression: " />
+        <Spinner android:id="@+id/progressionSpinner" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
+    </LinearLayout>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Voice Tune: " />
+        <Spinner android:id="@+id/tuneSpinner" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
+        <CheckBox android:id="@+id/melodyCheckbox" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:text="Add melody" />
+    </LinearLayout>
+
     <Button android:id="@+id/generateButton"
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="4dp" android:text="Generate Guitar / Piano" />
+        android:layout_marginTop="4dp" android:text="Generate Instrument Track" />
 
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:layout_marginTop="10dp" android:text="Layers (tap row = solo, long-press = delete):"
+        android:layout_marginTop="10dp" android:text="Layers (tap = solo · long-press = menu: tune / delete)"
         android:textSize="13sp" />
 
     <ListView

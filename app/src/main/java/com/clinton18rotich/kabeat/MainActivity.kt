@@ -16,6 +16,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
 
@@ -31,6 +32,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var monitorCheckbox: CheckBox
     private lateinit var keySpinner: Spinner
     private lateinit var styleSpinner: Spinner
+    private lateinit var progressionSpinner: Spinner
+    private lateinit var melodyCheckbox: CheckBox
+    private lateinit var tuneSpinner: Spinner
     private lateinit var generateButton: Button
 
     private val engine = LoopEngine()
@@ -67,22 +71,37 @@ class MainActivity : AppCompatActivity() {
         monitorCheckbox = findViewById(R.id.monitorCheckbox)
         keySpinner = findViewById(R.id.keySpinner)
         styleSpinner = findViewById(R.id.styleSpinner)
+        progressionSpinner = findViewById(R.id.progressionSpinner)
+        melodyCheckbox = findViewById(R.id.melodyCheckbox)
+        tuneSpinner = findViewById(R.id.tuneSpinner)
         generateButton = findViewById(R.id.generateButton)
 
         keySpinner.adapter = ArrayAdapter(
             this, android.R.layout.simple_spinner_dropdown_item,
-            listOf("C", "D", "E", "F", "G", "A", "Am", "Dm", "Em")
+            listOf("C Major", "D Major", "E Major", "F Major", "G Major", "A Major", "B Major",
+                   "A Minor", "D Minor", "E Minor", "B Minor")
         )
         styleSpinner.adapter = ArrayAdapter(
             this, android.R.layout.simple_spinner_dropdown_item,
-            listOf("Guitar Strum", "Piano Arpeggio", "Guitar + Piano")
+            listOf("Piano — Afrobeats", "Piano — Emotional", "Piano — Gospel", "Piano — Pop",
+                   "Guitar — Strum", "Guitar — Fingerpick", "Guitar + Piano")
+        )
+        progressionSpinner.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item,
+            listOf("Pop", "Emotional", "Afrobeats", "Gospel", "Blues")
+        )
+        tuneSpinner.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item,
+            listOf("Off", "Subtle", "Strong", "Robot")
         )
 
         layersAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, mutableListOf())
         layersList.adapter = layersAdapter
         layersList.setOnItemClickListener { _, _, position, _ -> soloLayer(layers.getOrNull(position)) }
         layersList.setOnItemLongClickListener { _, _, position, _ ->
-            deleteLayer(layers.getOrNull(position)); true
+            val layer = layers.getOrNull(position) ?: return@setOnLongClickListener false
+            showLayerMenu(layer)
+            true
         }
 
         recordButton.setOnClickListener {
@@ -97,6 +116,40 @@ class MainActivity : AppCompatActivity() {
         clearAllButton.setOnClickListener { clearAllLayers() }
         exportButton.setOnClickListener { exportMix() }
         generateButton.setOnClickListener { generateInstrumentLayer() }
+    }
+
+    private fun showLayerMenu(layer: AudioLayer) {
+        val options = arrayOf("Tune voice", "Delete layer")
+        AlertDialog.Builder(this)
+            .setTitle(layer.label)
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> tuneVoice(layer)
+                    1 -> deleteLayer(layer)
+                }
+            }.show()
+    }
+
+    private fun tuneVoice(layer: AudioLayer) {
+        val strength = when (tuneSpinner.selectedItem.toString()) {
+            "Subtle" -> VoiceTuner.Strength.SUBTLE
+            "Strong" -> VoiceTuner.Strength.STRONG
+            "Robot" -> VoiceTuner.Strength.ROBOT
+            else -> null
+        }
+        if (strength == null) {
+            statusText.text = "Set Tune dropdown to Subtle / Strong / Robot first"
+            return
+        }
+        val key = keySpinner.selectedItem.toString()
+        statusText.text = "Tuning ${layer.label} (${strength.name.lowercase()}) ..."
+        thread {
+            val ok = VoiceTuner.tune(layer.file, key, strength)
+            runOnUiThread {
+                statusText.text = if (ok) "Tuned ${layer.label} to $key (${strength.name.lowercase()})"
+                else "Tune failed"
+            }
+        }
     }
 
     private fun getSelectedBars(): Int = when (barsGroup.checkedRadioButtonId) {
@@ -272,29 +325,36 @@ class MainActivity : AppCompatActivity() {
             stopAllPlayback(false)
             val key = keySpinner.selectedItem.toString()
             val style = styleSpinner.selectedItem.toString()
+            val progression = progressionSpinner.selectedItem.toString()
+            val withMelody = melodyCheckbox.isChecked
             val bpm = getBpm()
             val bars = getSelectedBars()
             val file = File(filesDir, "inst_${style.replace(" ", "_")}_${System.currentTimeMillis()}.wav")
 
-            statusText.text = "Generating $style in $key ..."
-            val ok = InstrumentGenerator.generate(file, key, style, bpm, bars)
-            if (!ok) {
-                statusText.text = "Generation failed"
-                return
+            statusText.text = "Generating $style in $key ($progression) ..."
+
+            thread {
+                val ok = Composer.generate(file, key, style, progression, bpm, bars, withMelody)
+                runOnUiThread {
+                    if (!ok) {
+                        statusText.text = "Generation failed"
+                        return@runOnUiThread
+                    }
+                    val layer = AudioLayer(
+                        nextLayerId++,
+                        file,
+                        isInstrument = true,
+                        label = "$style ($key)"
+                    )
+                    layers.add(layer)
+                    updateLayersUi()
+                    playAllButton.isEnabled = true
+                    clearAllButton.isEnabled = true
+                    exportButton.isEnabled = true
+                    statusText.text = "Generated ${layer.label} — looping"
+                    startLoopPlayback()
+                }
             }
-            val layer = AudioLayer(
-                nextLayerId++,
-                file,
-                isInstrument = true,
-                label = "$style ($key)"
-            )
-            layers.add(layer)
-            updateLayersUi()
-            playAllButton.isEnabled = true
-            clearAllButton.isEnabled = true
-            exportButton.isEnabled = true
-            statusText.text = "Generated ${layer.label} — looping"
-            startLoopPlayback()
         } catch (e: Exception) {
             statusText.text = "Generate error: ${e.message}"
         }
