@@ -16,6 +16,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.concurrent.thread
+import kotlin.random.Random
 
 class MainActivity : AppCompatActivity() {
 
@@ -49,6 +50,9 @@ class MainActivity : AppCompatActivity() {
     private var isRecording = false
     private var nextLayerId = 1
 
+    private val allKeys = listOf("C Major", "D Major", "E Major", "F Major", "G Major", "A Major", "B Major",
+                                 "A Minor", "D Minor", "E Minor", "B Minor")
+
     private val requestPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) beginRecordingSequence()
@@ -79,8 +83,7 @@ class MainActivity : AppCompatActivity() {
 
         keySpinner.adapter = ArrayAdapter(
             this, android.R.layout.simple_spinner_dropdown_item,
-            listOf("C Major", "D Major", "E Major", "F Major", "G Major", "A Major", "B Major",
-                   "A Minor", "D Minor", "E Minor", "B Minor")
+            listOf("🎲 Random Key") + allKeys
         )
         styleSpinner.adapter = ArrayAdapter(
             this, android.R.layout.simple_spinner_dropdown_item,
@@ -126,23 +129,28 @@ class MainActivity : AppCompatActivity() {
         generateIntroButton.setOnClickListener { generateIntro() }
     }
 
+    private fun resolveKey(): String {
+        val sel = keySpinner.selectedItem.toString()
+        return if (sel.contains("Random")) allKeys.random() else sel
+    }
+
     private fun generateIntro() {
         try {
             stopAllPlayback(false)
-            val key = keySpinner.selectedItem.toString()
+            val key = resolveKey()
             val style = styleSpinner.selectedItem.toString()
             val bpm = getBpm()
             val file = File(filesDir, "intro_${System.currentTimeMillis()}.wav")
 
-            statusText.text = "Generating intro in $key ..."
+            statusText.text = "Generating unique intro in $key ..."
             thread {
-                val ok = IntroComposer.generateIntro(file, key, style, bpm)
+                val ok = IntroComposer.generateIntro(file, key, style, bpm, System.nanoTime())
                 runOnUiThread {
                     if (!ok) {
                         statusText.text = "Intro generation failed"
                         return@runOnUiThread
                     }
-                    statusText.text = "Playing intro..."
+                    statusText.text = "Playing unique intro (key $key)..."
                     mixer.playOnce(file) {
                         runOnUiThread { statusText.text = "Intro finished" }
                     }
@@ -176,7 +184,7 @@ class MainActivity : AppCompatActivity() {
             statusText.text = "Set Voice Tune dropdown to Subtle / Strong / Robot first"
             return
         }
-        val key = keySpinner.selectedItem.toString()
+        val key = resolveKey()
         statusText.text = "Tuning ${layer.label} (${strength.name.lowercase()}) ..."
         thread {
             val ok = VoiceTuner.tune(layer.file, key, strength)
@@ -359,7 +367,7 @@ class MainActivity : AppCompatActivity() {
     private fun generateInstrumentLayer() {
         try {
             stopAllPlayback(false)
-            val key = keySpinner.selectedItem.toString()
+            val key = resolveKey()
             val style = styleSpinner.selectedItem.toString()
             val progression = progressionSpinner.selectedItem.toString()
             val withMelody = melodyCheckbox.isChecked
