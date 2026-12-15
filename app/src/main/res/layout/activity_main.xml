@@ -71,9 +71,13 @@
             android:layout_weight="1" android:layout_marginStart="4dp" android:text="Clear All" android:enabled="false" />
     </LinearLayout>
 
-    <Button android:id="@+id/exportButton"
-        android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="4dp" android:text="Export Mix WAV" android:enabled="false" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="4dp" android:orientation="horizontal">
+        <Button android:id="@+id/exportButton" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_marginEnd="4dp" android:text="Export Mix WAV" android:enabled="false" />
+        <Button android:id="@+id/generateIntroButton" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_marginStart="4dp" android:text="Generate Intro" />
+    </LinearLayout>
 
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:layout_marginTop="10dp" android:text="🎹 Smart Instrument Generator"
@@ -110,7 +114,7 @@
         android:layout_marginTop="4dp" android:text="Generate Instrument Track" />
 
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:layout_marginTop="10dp" android:text="Layers (tap = solo · long-press = menu: tune / delete)"
+        android:layout_marginTop="10dp" android:text="Layers (tap = solo · long-press = tune / delete)"
         android:textSize="13sp" />
 
     <ListView

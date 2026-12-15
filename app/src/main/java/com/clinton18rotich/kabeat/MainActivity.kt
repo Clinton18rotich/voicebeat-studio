@@ -25,6 +25,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var stopPlaybackButton: Button
     private lateinit var clearAllButton: Button
     private lateinit var exportButton: Button
+    private lateinit var generateIntroButton: Button
     private lateinit var bpmInput: EditText
     private lateinit var barsGroup: RadioGroup
     private lateinit var layersList: ListView
@@ -64,6 +65,7 @@ class MainActivity : AppCompatActivity() {
         stopPlaybackButton = findViewById(R.id.stopPlaybackButton)
         clearAllButton = findViewById(R.id.clearAllButton)
         exportButton = findViewById(R.id.exportButton)
+        generateIntroButton = findViewById(R.id.generateIntroButton)
         bpmInput = findViewById(R.id.bpmInput)
         barsGroup = findViewById(R.id.barsGroup)
         layersList = findViewById(R.id.layersList)
@@ -121,6 +123,34 @@ class MainActivity : AppCompatActivity() {
         clearAllButton.setOnClickListener { clearAllLayers() }
         exportButton.setOnClickListener { exportMix() }
         generateButton.setOnClickListener { generateInstrumentLayer() }
+        generateIntroButton.setOnClickListener { generateIntro() }
+    }
+
+    private fun generateIntro() {
+        try {
+            stopAllPlayback(false)
+            val key = keySpinner.selectedItem.toString()
+            val style = styleSpinner.selectedItem.toString()
+            val bpm = getBpm()
+            val file = File(filesDir, "intro_${System.currentTimeMillis()}.wav")
+
+            statusText.text = "Generating intro in $key ..."
+            thread {
+                val ok = IntroComposer.generateIntro(file, key, style, bpm)
+                runOnUiThread {
+                    if (!ok) {
+                        statusText.text = "Intro generation failed"
+                        return@runOnUiThread
+                    }
+                    statusText.text = "Playing intro..."
+                    mixer.playOnce(file) {
+                        runOnUiThread { statusText.text = "Intro finished" }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            statusText.text = "Intro error: ${e.message}"
+        }
     }
 
     private fun showLayerMenu(layer: AudioLayer) {
