@@ -113,7 +113,7 @@ object IntroComposer {
                 for (m in picked) addTo(mix, SynthPiano.note(MusicTheory.midiToFreq(m), sr, 1.8, 0.4f), ((i * 2.0) * beatSamples).toInt(), 0.22f)
             }
             if (rng.nextFloat() < 0.4f) {
-                val spark = listOf(B4 + 12, E4 + 12, G4 + 12).random(rng)
+                val spark = listOf<Int>(B4 + 12, E4 + 12, G4 + 12).random(rng)
                 addTo(mix, SynthPiano.note(MusicTheory.midiToFreq(spark), sr, 0.2, 0.45f), (7.5 * beatSamples).toInt(), 0.25f)
             }
             WavUtils.writeWav(file, toShort(mix)); true

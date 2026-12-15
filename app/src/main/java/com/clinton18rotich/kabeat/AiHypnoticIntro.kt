@@ -83,7 +83,7 @@ object AiHypnoticIntro {
 
             // 7. Optional subtle sparkle at the very end
             if (rng.nextFloat() < 0.5f) {
-                val spark = listOf(B4 + 12, E4 + 12, G4 + 12).random(rng)
+                val spark = listOf<Int>(B4 + 12, E4 + 12, G4 + 12).random(rng)
                 val s = SynthPiano.note(MusicTheory.midiToFreq(spark), sr, 0.2, 0.45f)
                 addTo(mix, s, (7.5 * beatSamples).toInt(), 0.22f)
             }
